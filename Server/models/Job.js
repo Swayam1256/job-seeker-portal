@@ -7,9 +7,15 @@ const jobSchema = new mongoose.Schema(
     location: String,
     salary: String,
     skills: [String],
-    postedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    postedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
   },
   { timestamps: true }
 );
+
+jobSchema.index({ createdAt: -1 });
 
 export default mongoose.model("Job", jobSchema);

@@ -28,11 +28,40 @@ export const createJob = async (req, res) => {
 };
 
 // Get all jobs (public)
+// export const getAllJobs = async (req, res) => {
+//   try {
+//     const jobs = await Job.find().populate("postedBy", "name email");
+//     res.json({ jobs });
+//   } catch (err) {
+//     res.status(500).json({ message: err.message });
+//   }
+// };
+
 export const getAllJobs = async (req, res) => {
+  const startTime = Date.now();
+
   try {
-    const jobs = await Job.find().populate("postedBy", "name email");
-    res.json({ jobs });
+    console.log("[GET /jobs/all] Request received");
+
+    const dbStart = Date.now();
+
+    const jobs = await Job.find()
+      .select("title description location salary skills postedBy createdAt")
+      .populate("postedBy", "name")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const dbTime = Date.now() - dbStart;
+    const totalTime = Date.now() - startTime;
+
+    console.log("Jobs returned:", jobs.length);
+    console.log("Database query time:", dbTime, "ms");
+    console.log("Total controller time:", totalTime, "ms");
+
+    res.status(200).json({ jobs });
   } catch (err) {
+    console.error("Get jobs error:", err);
+
     res.status(500).json({ message: err.message });
   }
 };
