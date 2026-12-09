@@ -4,6 +4,8 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { Resend } from "resend";
+import { OAuth2Client } from "google-auth-library";
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 // Generate JWT Token
 const generateToken = (user) => {
@@ -353,6 +355,98 @@ export const resetPassword = async (req, res) => {
 
     return res.status(500).json({
       message: "Something went wrong",
+    });
+  }
+};
+
+// GOOGLE AUTHENTICATION
+export const googleAuth = async (req, res) => {
+  try {
+    const { credential, role } = req.body;
+
+    if (!credential) {
+      return res.status(400).json({
+        message: "Google credential is required",
+      });
+    }
+
+    // Verify Google's ID token
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+
+    const payload = ticket.getPayload();
+
+    if (
+      !payload ||
+      !payload.email ||
+      payload.email_verified !== true ||
+      !payload.sub
+    ) {
+      return res.status(401).json({
+        message: "Google account verification failed",
+      });
+    }
+
+    const email = payload.email.toLowerCase().trim();
+
+    // Find an existing Google account
+    let user = await User.findOne({ googleId: payload.sub });
+
+    // If not found, check whether an email/password account exists
+    if (!user) {
+      user = await User.findOne({ email });
+
+      if (user) {
+        // Link the verified Google account to the existing user
+        if (user.googleId && user.googleId !== payload.sub) {
+          return res.status(409).json({
+            message: "This email is linked to another Google account",
+          });
+        }
+
+        user.googleId = payload.sub;
+        await user.save();
+      } else {
+        // Create a new Google user
+        if (!["seeker", "employer"].includes(role)) {
+          return res.status(400).json({
+            message: "Please select a valid account role",
+          });
+        }
+
+        const randomPassword = crypto.randomBytes(32).toString("hex");
+        const hashedPassword = bcrypt.hashSync(randomPassword, 10);
+
+        user = await User.create({
+          name: payload.name || email.split("@")[0],
+          email,
+          password: hashedPassword,
+          role,
+          googleId: payload.sub,
+        });
+      }
+    }
+
+    // Generate your existing JWT
+    const token = generateToken(user);
+
+    return res.status(200).json({
+      message: "Google authentication successful",
+      token,
+      user: {
+        id: user._id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+      },
+    });
+  } catch (error) {
+    console.error("Google authentication error:", error);
+
+    return res.status(401).json({
+      message: "Google authentication failed",
     });
   }
 };

@@ -1,3 +1,4 @@
+
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -7,6 +8,7 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
+import { GoogleLogin } from "@react-oauth/google";
 
 import { useAppContext } from "../context/AppContext";
 import toast from "react-hot-toast";
@@ -22,7 +24,7 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  /* ================= LOGIN ================= */
+  // EMAIL/PASSWORD LOGIN
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -43,7 +45,6 @@ const Login = () => {
       setUser(res.data.user);
 
       toast.success("Welcome back!");
-
       navigate("/");
     } catch (error) {
       toast.error(
@@ -54,10 +55,36 @@ const Login = () => {
     }
   };
 
+  // GOOGLE LOGIN
+  const handleGoogleSuccess = async (credentialResponse) => {
+    if (!credentialResponse.credential) {
+      return toast.error("Google authentication failed");
+    }
+
+    try {
+      setLoading(true);
+
+      const res = await api.post("/auth/google", {
+        credential: credentialResponse.credential,
+        role,
+      });
+
+      saveToken(res.data.token);
+      setUser(res.data.user);
+
+      toast.success("Google login successful!");
+      navigate("/");
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || "Google login failed"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-linear-to-br from-indigo-100 via-white to-purple-100 px-4 sm:px-6 py-10">
-
-      {/* CARD */}
       <div className="w-full max-w-md bg-white/80 backdrop-blur-xl rounded-2xl sm:rounded-3xl shadow-xl border border-white/40 p-6 sm:p-8 md:p-10">
 
         {/* HEADER */}
@@ -71,7 +98,7 @@ const Login = () => {
           </p>
         </div>
 
-        {/* FORM */}
+        {/* EMAIL/PASSWORD FORM */}
         <form onSubmit={handleSubmit} className="space-y-5">
 
           {/* EMAIL */}
@@ -83,7 +110,7 @@ const Login = () => {
 
             <input
               type="email"
-              autoComplete="off"
+              autoComplete="email"
               placeholder="Email address"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -101,7 +128,7 @@ const Login = () => {
 
             <input
               type={showPassword ? "text" : "password"}
-              autoComplete="new-password"
+              autoComplete="current-password"
               placeholder="Password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -149,7 +176,7 @@ const Login = () => {
             </span>
           </div>
 
-          {/* BUTTON */}
+          {/* LOGIN BUTTON */}
           <button
             type="submit"
             disabled={loading}
@@ -158,6 +185,25 @@ const Login = () => {
             {loading ? "Logging in..." : "Login"}
           </button>
         </form>
+
+        {/* DIVIDER */}
+        <div className="flex items-center gap-3 my-6">
+          <div className="flex-1 border-t border-gray-300"></div>
+          <span className="text-sm text-gray-500">OR</span>
+          <div className="flex-1 border-t border-gray-300"></div>
+        </div>
+
+        {/* GOOGLE LOGIN */}
+        <div className="flex justify-center">
+          <GoogleLogin
+            onSuccess={handleGoogleSuccess}
+            onError={() => toast.error("Google login failed")}
+            theme="outline"
+            size="large"
+            text="signin_with"
+            shape="rectangular"
+          />
+        </div>
 
         {/* FOOTER */}
         <p className="text-center mt-6 text-gray-700 text-sm sm:text-base">
