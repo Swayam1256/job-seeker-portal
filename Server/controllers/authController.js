@@ -12,7 +12,7 @@ const generateToken = (user) => {
       role: user.role,
     },
     process.env.JWT_SECRET,
-    { expiresIn: "7d" }
+    { expiresIn: "7d" },
   );
 };
 
@@ -26,8 +26,7 @@ export const register = async (req, res) => {
     }
 
     const exists = await User.findOne({ email });
-    if (exists)
-      return res.status(400).json({ message: "User already exists" });
+    if (exists) return res.status(400).json({ message: "User already exists" });
 
     const hashedPassword = bcrypt.hashSync(password, 10);
 
@@ -61,16 +60,14 @@ export const login = async (req, res) => {
     const { email, password, role } = req.body;
 
     const user = await User.findOne({ email });
-    if (!user)
-      return res.status(400).json({ message: "User not found" });
+    if (!user) return res.status(400).json({ message: "User not found" });
 
     if (role !== user.role) {
       return res.status(400).json({ message: "Incorrect role selected" });
     }
 
     const isMatch = bcrypt.compareSync(password, user.password);
-    if (!isMatch)
-      return res.status(400).json({ message: "Invalid password" });
+    if (!isMatch) return res.status(400).json({ message: "Invalid password" });
 
     const token = generateToken(user);
 
@@ -116,13 +113,11 @@ export const forgotPassword = async (req, res) => {
 
     console.log("🧪 Generating reset token...");
     const resetToken = crypto.randomBytes(20).toString("hex");
-    console.log("🔑 Raw Reset Token:", resetToken);
 
     const hashedToken = crypto
       .createHash("sha256")
       .update(resetToken)
       .digest("hex");
-    console.log("🔐 Hashed Token:", hashedToken);
 
     user.resetPasswordToken = hashedToken;
     user.resetPasswordExpire = Date.now() + 15 * 60 * 1000;
@@ -133,14 +128,19 @@ export const forgotPassword = async (req, res) => {
     await user.save();
     console.log("✅ User Saved Successfully!");
 
-    const resetURL = `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
+    const frontendURL = process.env.FRONTEND_URL;
+
+    if (!frontendURL) {
+      throw new Error("FRONTEND_URL is not configured");
+    }
+
+    const resetURL = `${frontendURL.replace(/\/$/, "")}/reset-password/${resetToken}`;
     console.log("🔗 Reset URL:", resetURL);
 
     return res.json({
       message: "Password reset link sent!",
-      resetURL
+      resetURL,
     });
-
   } catch (error) {
     console.error("❌ ERROR in forgotPassword:", error);
     return res.status(500).json({ message: "Something went wrong" });
@@ -150,13 +150,10 @@ export const forgotPassword = async (req, res) => {
 /* RESET PASSWORD */
 export const resetPassword = async (req, res) => {
   try {
-    const { token } = req.params; 
+    const { token } = req.params;
     const { password } = req.body;
 
-    const hashedToken = crypto
-      .createHash("sha256")
-      .update(token)
-      .digest("hex");
+    const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
 
     const user = await User.findOne({
       resetPasswordToken: hashedToken,
