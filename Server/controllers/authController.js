@@ -3,16 +3,7 @@ import User from "../models/User.js";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
-import nodemailer from "nodemailer";
-
-// Configure Gmail transporter
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-});
+import { Resend } from "resend";
 
 // Generate JWT Token
 const generateToken = (user) => {
@@ -24,6 +15,21 @@ const generateToken = (user) => {
     process.env.JWT_SECRET,
     { expiresIn: "7d" }
   );
+};
+
+// Escape user-provided text before inserting it into HTML
+const escapeHtml = (value = "") => {
+  return String(value).replace(/[&<>"']/g, (char) => {
+    const entities = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+
+    return entities[char];
+  });
 };
 
 // REGISTER
@@ -68,6 +74,7 @@ export const register = async (req, res) => {
     });
   } catch (error) {
     console.error("Registration error:", error);
+
     return res.status(500).json({
       message: "Something went wrong",
     });
@@ -115,6 +122,7 @@ export const login = async (req, res) => {
     });
   } catch (error) {
     console.error("Login error:", error);
+
     return res.status(500).json({
       message: "Something went wrong",
     });
@@ -129,6 +137,7 @@ export const getMe = async (req, res) => {
     return res.json({ user });
   } catch (error) {
     console.error("Get user error:", error);
+
     return res.status(500).json({
       message: "Something went wrong",
     });
@@ -137,6 +146,8 @@ export const getMe = async (req, res) => {
 
 // FORGOT PASSWORD
 export const forgotPassword = async (req, res) => {
+  let user;
+
   try {
     const { email } = req.body;
 
@@ -147,14 +158,15 @@ export const forgotPassword = async (req, res) => {
     }
 
     if (
-      !process.env.EMAIL_USER ||
-      !process.env.EMAIL_PASS ||
+      !process.env.RESEND_API_KEY ||
       !process.env.FRONTEND_URL
     ) {
-      throw new Error("Email or frontend environment variables missing");
+      throw new Error(
+        "RESEND_API_KEY or FRONTEND_URL is missing"
+      );
     }
 
-    const user = await User.findOne({ email });
+    user = await User.findOne({ email });
 
     if (!user) {
       return res.status(400).json({
@@ -162,38 +174,42 @@ export const forgotPassword = async (req, res) => {
       });
     }
 
-    // Generate reset token
+    // Generate a secure reset token
     const resetToken = crypto.randomBytes(32).toString("hex");
 
-    // Hash token before storing in database
+    // Store only the hashed token
     const hashedToken = crypto
       .createHash("sha256")
       .update(resetToken)
       .digest("hex");
 
-    // Token expires after 15 minutes
     user.resetPasswordToken = hashedToken;
     user.resetPasswordExpire = Date.now() + 15 * 60 * 1000;
 
     await user.save();
 
-    // Generate frontend reset URL
+    // Build frontend reset URL
     const frontendURL = process.env.FRONTEND_URL.replace(/\/$/, "");
 
     const resetURL = `${frontendURL}/reset-password/${resetToken}`;
 
-    // Send actual password reset email
-    try {
-      await transporter.sendMail({
-        from: `"Job Seeker Portal" <${process.env.EMAIL_USER}>`,
-        to: user.email,
-        subject: "Password Reset Request - Job Seeker Portal",
+    // Initialize Resend
+    const resend = new Resend(process.env.RESEND_API_KEY);
 
-        text: `Hello ${user.name},
+    // Escape the user's name for HTML
+    const safeName = escapeHtml(user.name);
+
+    // Send password reset email
+    const { data, error } = await resend.emails.send({
+      from: "Job Seeker Portal <onboarding@resend.dev>",
+      to: [user.email],
+      subject: "Password Reset Request - Job Seeker Portal",
+
+      text: `Hello ${user.name},
 
 We received a request to reset your Job Seeker Portal password.
 
-Click the following link to reset your password:
+Click the link below to reset your password:
 
 ${resetURL}
 
@@ -204,81 +220,90 @@ If you did not request this password reset, please ignore this email.
 Regards,
 Job Seeker Portal Team`,
 
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 25px; border: 1px solid #e5e7eb; border-radius: 12px;">
+      html: `
+        <div style="
+          font-family: Arial, sans-serif;
+          max-width: 600px;
+          margin: auto;
+          padding: 25px;
+          border: 1px solid #e5e7eb;
+          border-radius: 12px;
+        ">
 
-            <h2 style="color: #4f46e5;">
-              Password Reset Request
-            </h2>
+          <h2 style="color: #4f46e5;">
+            Password Reset Request
+          </h2>
 
-            <p>Hello ${user.name},</p>
+          <p>Hello ${safeName},</p>
 
-            <p>
-              We received a request to reset your
-              Job Seeker Portal password.
-            </p>
+          <p>
+            We received a request to reset your
+            Job Seeker Portal password.
+          </p>
 
-            <p>
-              Click the button below to create a new password:
-            </p>
+          <p>
+            Click the button below to create a new password:
+          </p>
 
-            <a
-              href="${resetURL}"
-              style="
-                display: inline-block;
-                padding: 12px 24px;
-                background-color: #4f46e5;
-                color: white;
-                text-decoration: none;
-                border-radius: 8px;
-                font-weight: bold;
-              "
-            >
-              Reset Password
-            </a>
+          <a
+            href="${resetURL}"
+            style="
+              display: inline-block;
+              padding: 12px 24px;
+              background-color: #4f46e5;
+              color: white;
+              text-decoration: none;
+              border-radius: 8px;
+              font-weight: bold;
+            "
+          >
+            Reset Password
+          </a>
 
-            <p style="margin-top: 20px;">
-              This link will expire in 15 minutes.
-            </p>
+          <p style="margin-top: 20px;">
+            This link will expire in 15 minutes.
+          </p>
 
-            <p>
-              If you did not request this password reset,
-              please ignore this email.
-            </p>
+          <p>
+            If you did not request this password reset,
+            please ignore this email.
+          </p>
 
-            <p>
-              Regards,<br />
-              Job Seeker Portal Team
-            </p>
+          <p>
+            Regards,<br />
+            Job Seeker Portal Team
+          </p>
 
-          </div>
-        `,
-      });
-    } catch (emailError) {
-      // Invalidate token if email delivery fails
-      user.resetPasswordToken = undefined;
-      user.resetPasswordExpire = undefined;
+        </div>
+      `,
+    });
 
-      await user.save();
-
-      console.error("Password reset email error:", emailError.message);
-
-      return res.status(500).json({
-        message: "Unable to send password reset email. Please try again.",
-      });
+    // Handle Resend API errors
+    if (error) {
+      throw new Error(error.message);
     }
 
-    console.log("Password reset email sent successfully.");
+    console.log("Password reset email accepted by Resend:", data?.id);
 
     return res.status(200).json({
       message: "Password reset link sent to your email successfully!",
     });
 
   } catch (error) {
-    console.error("Forgot password error:", error);
+    console.error("Password reset email error:", error);
+
+    // Invalidate token if email sending fails
+    if (user) {
+      user.resetPasswordToken = undefined;
+      user.resetPasswordExpire = undefined;
+
+      await user.save().catch((saveError) => {
+        console.error("Token cleanup error:", saveError);
+      });
+    }
 
     return res.status(500).json({
-      message: "Something went wrong. Please try again later.",
+      message: "Unable to send password reset email. Please try again.",
     });
   }
 };
@@ -313,7 +338,7 @@ export const resetPassword = async (req, res) => {
 
     user.password = bcrypt.hashSync(password, 10);
 
-    // Invalidate token after successful password reset
+    // Invalidate token after successful reset
     user.resetPasswordToken = undefined;
     user.resetPasswordExpire = undefined;
 
